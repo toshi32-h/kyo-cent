@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>フォルダ内 キーワード検索</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <style>
+        #duplicate-error {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); color: white; z-index: 9999; text-align: center; padding-top: 100px;
+        }
+        .error-box { background: white; color: #333; width: 80%; max-width: 600px; margin: auto; padding: 40px; border-radius: 10px; border: 5px solid #dc3545; }
+
+        body { 
+            font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif; 
+            line-height: 1.6; padding: 20px; background-color: #f0f2f5; color: #333; font-size: 14pt; 
+        }
+        .container { max-width: 1000px; margin: auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+        h1 { font-size: 24pt; color: #0056b3; margin-top: 0; margin-bottom: 5px; }
+        
+        .system-desc { 
+            background: #eef6ff; border-left: 4px solid #007bff; padding: 8px 12px; 
+            margin-bottom: 25px; font-size: 8pt; color: #555; border-radius: 2px; line-height: 1.4;
+        }
+
+        .controls { background: #f8f9fa; padding: 25px; border-radius: 8px; border: 1px solid #dee2e6; margin-bottom: 20px; }
+        .instruction { font-weight: bold; margin-bottom: 10px; display: block; }
+        
+        .folder-input-group { background: #fff; padding: 15px; border: 1px dashed #ccc; border-radius: 8px; margin-bottom: 15px; }
+        .folder-row { margin-bottom: 12px; display: flex; align-items: center; flex-wrap: wrap; }
+        
+        .folder-label { 
+            background: #6c757d; color: white; padding: 2px 10px; border-radius: 4px; 
+            margin-right: 15px; min-width: 80px; text-align: center; font-size: 10pt; 
+        }
+
+        .last-path-info { font-size: 9pt; color: #007bff; margin-left: 10px; font-weight: normal; }
+
+        input[type="text"] { width: 70%; padding: 10px; border: 1px solid #ced4da; border-radius: 4px; font-size: 14pt; margin-bottom: 5px; }
+        .sub-hint { font-size: 11pt; color: #666; margin-bottom: 15px; }
+        
+        .search-mode-group { margin-bottom: 15px; }
+        .search-mode-group label { background: #fff; padding: 8px 15px; border: 1px solid #ced4da; border-radius: 4px; cursor: pointer; margin-right: 5px; }
+        .search-mode-group input[type="radio"] { transform: scale(1.2); margin-right: 5px; }
+
+        button { padding: 10px 25px; cursor: pointer; border: none; border-radius: 4px; font-weight: bold; font-size: 14pt; transition: 0.2s; margin-right: 10px; margin-bottom: 10px; }
+        .btn-search { background-color: #007bff; color: white; }
+        .btn-cancel { background-color: #dc3545; color: white; display: none; }
+        .btn-reset-partial { background-color: #f39c12; color: white; display: none; }
+        .btn-reset-all { background-color: #6c757d; color: white; display: none; }
+        
+        .option-group { margin: 15px 0; padding: 15px; border-left: 4px solid #007bff; background: #fff; border-radius: 4px; }
+        .option-group label { margin-right: 25px; cursor: pointer; font-weight: bold; }
+        .option-group input[type="checkbox"] { transform: scale(1.6); margin-right: 10px; vertical-align: middle; }
+
+        #status { font-weight: bold; margin: 15px 0; color: #d9534f; }
+        .result-item { border: 1px solid #e1e4e8; background: #fff; margin-bottom: 20px; border-radius: 8px; overflow: hidden; }
+        .file-header { background: #e7f1ff; padding: 12px 15px; font-weight: bold; color: #0056b3; border-bottom: 1px solid #cfe2ff; display: flex; justify-content: space-between; }
+        .match-row { padding: 15px; border-bottom: 1px solid #f0f0f0; cursor: pointer; display: flex; align-items: flex-start; }
+        .match-row:hover { background-color: #f1f8ff; }
+        .keyword-highlight { background-color: #fff3cd; color: #856404; font-weight: bold; border-radius: 2px; }
+    </style>
+</head>
+<body onload="loadSettings()">
+
+<div id="duplicate-error">
+    <div class="error-box">
+        <h2 style="color: #dc3545;">?? システムの多重起動エラー</h2>
+        <p>別のタブで既に起動しています。</p>
+        <button onclick="window.close()" style="background:#6c757d; color:white; padding:10px 20px; border:none; border-radius:4px; cursor:pointer;">閉じる</button>
+    </div>
+</div>
+
+<div class="container" id="main-content">
+    <h1>フォルダ内 キーワード検索</h1>
+    <div class="system-desc">
+        任意のフォルダ内にある文書データ（PDF・Word）の中から、指定したキーワードが含まれているファイルを一括検索します。<br>
+        データは外部サーバーに送信されず、お使いのブラウザ内だけで安全に処理されます。
+    </div>
+    
+    <div class="controls">
+        <label class="instruction">1. 検索対象のフォルダを選択（最大5つ）：</label>
+        <div class="folder-input-group">
+            <div class="folder-row">
+                <span class="folder-label">フォルダ A</span>
+                <input type="file" id="folder1" webkitdirectory directory multiple onchange="saveFolderName(1, this)">
+                <span id="history1" class="last-path-info"></span>
+            </div>
+            <div class="folder-row">
+                <span class="folder-label">フォルダ B</span>
+                <input type="file" id="folder2" webkitdirectory directory multiple onchange="saveFolderName(2, this)">
+                <span id="history2" class="last-path-info"></span>
+            </div>
+            <div class="folder-row">
+                <span class="folder-label">フォルダ C</span>
+                <input type="file" id="folder3" webkitdirectory directory multiple onchange="saveFolderName(3, this)">
+                <span id="history3" class="last-path-info"></span>
+            </div>
+            <div class="folder-row">
+                <span class="folder-label">フォルダ D</span>
+                <input type="file" id="folder4" webkitdirectory directory multiple onchange="saveFolderName(4, this)">
+                <span id="history4" class="last-path-info"></span>
+            </div>
+            <div class="folder-row">
+                <span class="folder-label">フォルダ E</span>
+                <input type="file" id="folder5" webkitdirectory directory multiple onchange="saveFolderName(5, this)">
+                <span id="history5" class="last-path-info"></span>
+            </div>
+        </div>
+        
+        <div class="option-group">
+            <label class="instruction">2. 検索するファイル形式を選択：</label>
+            <label><input type="checkbox" id="checkPDF"> PDF (.pdf)</label>
+            <label><input type="checkbox" id="checkWord"> Word (.docx)</label>
+        </div>
+
+        <label class="instruction">3. キーワードを入力：</label>
+        <input type="text" id="keyword" placeholder="検索ワードを入力...">
+        <div class="sub-hint">※スペースで区切ると複数指定できます。</div>
+        
+        <div class="search-mode-group">
+            <span class="instruction">検索条件：</span>
+            <label><input type="radio" name="searchMode" value="AND" checked> <b>AND検索</b> (すべて含む)</label>
+            <label><input type="radio" name="searchMode" value="OR"> <b>OR検索</b> (いずれかを含む)</label>
+        </div>
+        
+        <button id="searchBtn" class="btn-search" onclick="startSearch()">検索開始</button>
+        <button id="cancelBtn" class="btn-cancel" onclick="cancelSearch()">キャンセル</button>
+        <br>
+        <button id="resetPartialBtn" class="btn-reset-partial" onclick="resetPartial()">キーワード以下をリセット</button>
+        <button id="resetAllBtn" class="btn-reset-all" onclick="resetAll()">すべてをリセット</button>
+    </div>
+
+    <div id="status"></div>
+    <div id="output"></div>
+</div>
+
+<script>
+    // --- 履歴保存・読込機能 ---
+    function saveFolderName(idx, input) {
+        if (input.files.length > 0) {
+            // 最初に見つかったファイルのパスから親フォルダ名を推測（ブラウザの仕様範囲内）
+            const folderName = input.files[0].webkitRelativePath.split('/')[0];
+            localStorage.setItem('prevFolder' + idx, folderName);
+            document.getElementById('history' + idx).innerText = "選択中: " + folderName;
+        }
+    }
+
+    function loadSettings() {
+        for (let i = 1; i <= 5; i++) {
+            const saved = localStorage.getItem('prevFolder' + i);
+            if (saved) {
+                document.getElementById('history' + i).innerText = "（前回： " + saved + "）";
+            }
+        }
+    }
+
+    // --- 二重起動防止 ---
+    const channel = new BroadcastChannel('app_lock_channel');
+    let isPrimary = true;
+    channel.postMessage({ type: 'CHECK_PRIMARY' });
+    channel.onmessage = (e) => {
+        if (e.data.type === 'CHECK_PRIMARY' && isPrimary) channel.postMessage({ type: 'PRIMARY_EXISTS' });
+        else if (e.data.type === 'PRIMARY_EXISTS') {
+            isPrimary = false;
+            document.getElementById('duplicate-error').style.display = 'block';
+            document.getElementById('main-content').style.opacity = '0.3';
+            document.getElementById('main-content').style.pointerEvents = 'none';
+        }
+    };
+
+    // --- 検索エンジン設定 ---
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+    let isCancelled = false;
+    const fileCache = new Map();
+
+    async function startSearch() {
+        const rawKeyword = document.getElementById('keyword').value.trim();
+        const keywords = rawKeyword.split(/[\s　]+/).filter(k => k.length > 0);
+        const searchMode = document.querySelector('input[name="searchMode"]:checked').value;
+        const searchPDF = document.getElementById('checkPDF').checked;
+        const searchWord = document.getElementById('checkWord').checked;
+        const output = document.getElementById('output');
+        const status = document.getElementById('status');
+        const searchBtn = document.getElementById('searchBtn');
+        const cancelBtn = document.getElementById('cancelBtn');
+
+        const activeFolders = [
+            { id: "A", el: document.getElementById('folder1') },
+            { id: "B", el: document.getElementById('folder2') },
+            { id: "C", el: document.getElementById('folder3') },
+            { id: "D", el: document.getElementById('folder4') },
+            { id: "E", el: document.getElementById('folder5') }
+        ].filter(f => f.el.files.length > 0);
+
+        if (activeFolders.length === 0) { alert("?? フォルダを選択してください。"); return; }
+        if (!searchPDF && !searchWord) { alert("?? 検索対象（PDF/Word）にチェックを入れてください。"); return; }
+        if (keywords.length === 0) { alert("?? キーワードを入力してください。"); return; }
+
+        isCancelled = false;
+        output.innerHTML = '';
+        fileCache.clear();
+        searchBtn.style.display = 'none';
+        cancelBtn.style.display = 'inline-block';
+
+        let totalFound = 0;
+        for (const folder of activeFolders) {
+            if (isCancelled) break;
+            const files = Array.from(folder.el.files).filter(f => {
+                const ext = f.name.toLowerCase();
+                return (searchPDF && ext.endsWith('.pdf')) || (searchWord && ext.endsWith('.docx'));
+            });
+
+            for (let i = 0; i < files.length; i++) {
+                if (isCancelled) break;
+                const file = files[i];
+                status.innerText = `?? 検索中 ${folder.id} (${i + 1}/${files.length}): ${file.name}`;
+                try {
+                    let matches = file.name.toLowerCase().endsWith('.pdf') 
+                                  ? await searchInPDF(file, keywords, searchMode) 
+                                  : await searchInWord(file, keywords, searchMode);
+                    if (matches.length > 0) {
+                        totalFound++;
+                        const fileId = `file-${folder.id}-${i}`;
+                        fileCache.set(fileId, file);
+                        displayResult(file, matches, keywords, fileId, folder.id);
+                    }
+                } catch (e) { console.error(e); }
+            }
+        }
+        status.innerText = isCancelled ? "?? 中断しました。" : `? 完了。合計 ${totalFound} 件ヒット。`;
+        searchBtn.style.display = 'inline-block';
+        cancelBtn.style.display = 'none';
+        document.getElementById('resetPartialBtn').style.display = 'inline-block';
+        document.getElementById('resetAllBtn').style.display = 'inline-block';
+    }
+
+    // --- 解析ロジック (省略せず維持) ---
+    async function searchInPDF(file, keywords, mode) {
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const results = [];
+        let fullText = "";
+        const pageTexts = [];
+        for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i);
+            const content = await page.getTextContent();
+            const text = content.items.map(item => item.str).join(" ");
+            pageTexts.push({ page: i, text: text });
+            fullText += text + " ";
+        }
+        const isMatch = (mode === "AND") ? keywords.every(k => fullText.toLowerCase().includes(k.toLowerCase())) : keywords.some(k => fullText.toLowerCase().includes(k.toLowerCase()));
+        if (isMatch) {
+            pageTexts.forEach(pt => { if (keywords.some(k => pt.text.toLowerCase().includes(k.toLowerCase()))) results.push({ page: pt.page, snippet: createSnippet(pt.text, keywords) }); });
+        }
+        return results;
+    }
+
+    async function searchInWord(file, keywords, mode) {
+        const arrayBuffer = await file.arrayBuffer();
+        const result = await mammoth.extractRawText({ arrayBuffer: arrayBuffer });
+        const text = result.value;
+        const isMatch = (mode === "AND") ? keywords.every(k => text.toLowerCase().includes(k.toLowerCase())) : keywords.some(k => text.toLowerCase().includes(k.toLowerCase()));
+        if (isMatch) return [{ page: "本文", snippet: createSnippet(text, keywords) }];
+        return [];
+    }
+
+    function createSnippet(text, keywords) {
+        let foundK = keywords.find(k => text.toLowerCase().includes(k.toLowerCase())) || keywords[0];
+        const index = text.toLowerCase().indexOf(foundK.toLowerCase());
+        const start = Math.max(0, index - 50);
+        const end = Math.min(text.length, index + foundK.length + 70);
+        return (start > 0 ? "..." : "") + text.substring(start, end).replace(/\s+/g, ' ') + "...";
+    }
+
+    function displayResult(file, matches, keywords, fileId, folderLabel) {
+        const output = document.getElementById('output');
+        const container = document.createElement('div');
+        const isPdf = file.name.toLowerCase().endsWith('.pdf');
+        container.className = 'result-item';
+        let html = `<div class="file-header"><div><span class="type-badge ${isPdf ? 'badge-pdf' : 'badge-word'}">${isPdf ? 'PDF' : 'Word'}</span>${file.name}</div><span class="folder-badge">フォルダ ${folderLabel}</span></div>`;
+        matches.forEach(m => {
+            let highlightedSnippet = m.snippet;
+            keywords.forEach(k => { const regex = new RegExp(`(${k})`, 'gi'); highlightedSnippet = highlightedSnippet.replace(regex, '<span class="keyword-highlight">$1</span>'); });
+            html += `<div class="match-row" onclick="openFile('${fileId}', '${m.page}')"><span class="page-info">${isPdf ? m.page + ' ページ' : '本文'}:</span><span class="snippet-text">${highlightedSnippet}</span></div>`;
+        });
+        container.innerHTML = html;
+        output.appendChild(container);
+    }
+
+    function openFile(fileId, pageNum) {
+        const file = fileCache.get(fileId);
+        if (!file) return;
+        const url = URL.createObjectURL(file);
+        if (file.name.toLowerCase().endsWith('.pdf')) window.open(`${url}#page=${pageNum}`, '_blank');
+        else { const a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); }
+        setTimeout(() => URL.revokeObjectURL(url), 120000);
+    }
+
+    function cancelSearch() { isCancelled = true; }
+    function resetPartial() {
+        document.getElementById('keyword').value = '';
+        document.getElementById('output').innerHTML = '';
+        document.getElementById('status').innerText = '';
+        fileCache.clear();
+    }
+    function resetAll() {
+        ["folder1", "folder2", "folder3", "folder4", "folder5"].forEach(id => document.getElementById(id).value = '');
+        [1,2,3,4,5].forEach(i => {
+            localStorage.removeItem('prevFolder' + i);
+            document.getElementById('history' + i).innerText = '';
+        });
+        document.getElementById('checkPDF').checked = false;
+        document.getElementById('checkWord').checked = false;
+        resetPartial();
+    }
+</script>
+</body>
+</html>
